@@ -14,8 +14,9 @@
 
 ## Research Objective
 
-Design, fabricate, and validate a complete tactile sensing pipeline capable of simultaneously predicting **contact location (X, Y)** and **applied force (F)** in real time, deployed as an **INT8 quantized neural network on FPGA**.
-
+Research Objective
+Develop and validate a complete tactile pressure localization system by systematically characterizing the effect of sensor count, inter-sensor spacing, and microstructure geometry on localization accuracy, using machine learning models trained on labeled contact datasets collected from piezoelectric and 3D-printed CNT/PDMS piezoresistive sensor arrays.
+The sensor fabrication and material characterization follow the methodology established by Sidhu, Misra and Bhardwaj (Nanoscale Advances 2025). This work focuses on the system-level study: optimal sensor placement, cross-matrix model generalization, and real-time FPGA edge inference for simultaneous (X, Y) contact localization.
 ---
 
 ## Pipeline Overview
