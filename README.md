@@ -1,43 +1,14 @@
-<<<<<<< HEAD
-# Tactile Pressure Localization System
-### NIT Jalandhar Minor Project Phase-II | 2025-26
-
-**Student:** Gagan Sharma (23113024) — B.Tech Industrial Engineering
-**Supervisor:** Dr. Aviral Mishra — Dept. of Industrial Engineering
-
-> End-to-end pipeline: 3D-printed MWCNT/PDMS sensor → Analog AFE
-> → ESP32/STM32 ADC → ML Localization → FPGA INT8 Inference
-
----
-
-## Current Status
-
-| Phase | Description | Status |
-|-------|-------------|--------|
-| Phase 1 | Piezoelectric baseline on cardboard | ✅ Complete |
-| Phase 2 | Piezoelectric on acrylic — distance study | 🔄 In Progress |
-| Phase 3 | FPGA INT8 deployment | ⏳ Planned |
-| Phase 4 | CNT/PDMS piezoresistive sensors | ⏳ Planned |
-| Phase 5 | Geometry comparison | ⏳ Planned |
-
----
-
-## Phase 1 Results (Achieved)
-
-```
-Dataset  : 583 events | 117 positions | 14×10cm pad | 4 sensors
-RF RMSE X: 16.78 mm    RF RMSE Y: 7.99 mm
-Mean err : 14.01 mm    Median err: 9.07 mm
-Under 1cm: 53.8%       Under 2cm : 75.2%
-Accuracy : 7.7× better than random chance
-=======
 # Tactile Sensor Perception Pipeline
-### End-to-End: Piezoelectric Baseline → 3D-Printed CNT/PDMS Array → FPGA INT8 Inference
 
-**Institution:** Dr. B. R. Ambedkar National Institute of Technology, Jalandhar  
-**Supervisor:** Dr. Aviral Mishra  
-**Project:** Minor Project Phase-II (2025–2026)  
-**Reference Paper:** Sidhu, Misra & Bhardwaj — *Nanoscale Advances* 2025, DOI: 10.1039/d5na00796h
+**End-to-End: Piezoelectric Baseline → 3D-Printed CNT/PDMS Array → FPGA INT8 Inference**
+
+---
+
+> **Institution:** Dr. B. R. Ambedkar National Institute of Technology, Jalandhar
+> **Student:** Gagan Sharma — 23113024 — B.Tech Industrial Engineering
+> **Supervisor:** Dr. Aviral Mishra — Dept. of Industrial Engineering
+> **Project:** Minor Project Phase-II (2025–2026)
+> **Reference:** Sidhu, Misra & Bhardwaj — *Nanoscale Advances* 2025 — DOI: 10.1039/d5na00796h
 
 ---
 
@@ -45,223 +16,238 @@ Accuracy : 7.7× better than random chance
 
 Design, fabricate, and validate a complete tactile sensing pipeline capable of simultaneously predicting **contact location (X, Y)** and **applied force (F)** in real time, deployed as an **INT8 quantized neural network on FPGA**.
 
-The pipeline progresses through five phases:
+---
+
+## Pipeline Overview
 
 ```
-Phase 1 → Market piezoelectric sensors (pipeline validation)
-Phase 2 → Custom 3D-printed MWCNT/PDMS piezoresistive sensors
-Phase 3 → FPGA INT8 MLP deployment (Cora Z7 + PYNQ-Z2)
-Phase 4 → Geometry comparison (woodpile vs CCP vs grid-wall)
-Phase 5 → Transfer learning across sensor geometries
->>>>>>> 9b1ad0721f9bd7665b7f2c068642aa9655cb0cbb
+Market Piezoelectric Sensor          Custom MWCNT/PDMS Sensor
+        ↓                                      ↓
+  Wheatstone Bridge              Wheatstone Bridge + INA128
+        ↓                                      ↓
+   ESP32 ADC1                           STM32 ADC
+   (GPIO32-35)                        (16 channels)
+        ↓                                      ↓
+   UART → Jupyter                      UART → Jupyter
+        ↓                                      ↓
+  Feature Engineering              Feature Engineering
+  (8 features per event)           (8 features per event)
+        ↓                                      ↓
+ RF / XGBoost / MLP               RF / XGBoost / MLP INT8
+        ↓                                      ↓
+  (X, Y) prediction             (X, Y, Force) prediction
+                                               ↓
+                                    FPGA INT8 Deployment
+                                  Cora Z7 + PYNQ-Z2
 ```
+
+---
+
+## Phase Status
+
+| Phase | Description | Status |
+|-------|-------------|--------|
+| Phase 1 | Piezoelectric baseline — cardboard pad, pipeline validation | ✅ Complete |
+| Phase 2 | Piezoelectric on acrylic — sensor spacing distance study | 🔄 In Progress |
+| Phase 3 | FPGA INT8 MLP deployment — Cora Z7 + PYNQ-Z2 | ⏳ Planned |
+| Phase 4 | CNT/PDMS piezoresistive sensors — 2×2 array | ⏳ Planned |
+| Phase 5 | Geometry comparison — woodpile vs CCP vs grid-wall | ⏳ Planned |
+
+---
+
+## Phase 1 Results
+
+**Dataset:** 583 events · 117 positions · 14×10 cm pad · 4 corner sensors
+
+| Metric | Random Forest ★ | XGBoost |
+|--------|----------------|---------|
+| RMSE X | 16.78 mm | 17.50 mm |
+| RMSE Y | 7.99 mm | 8.59 mm |
+| Mean Error | 14.01 mm | 14.28 mm |
+| Median Error | **9.07 mm** | 9.59 mm |
+| Max Error | 67.72 mm | 71.04 mm |
+| Under 1 cm | **53.8%** | 51.3% |
+| Under 2 cm | **75.2%** | 72.6% |
+
+**Random Forest selected as primary model.**
+Accuracy is **7.7× better than random chance** at 1 cm threshold.
+
+**Key finding:** S3 (bottom-left sensor) normalized response accounts for **46%** of Y-axis prediction importance.
 
 ---
 
 ## Repository Structure
 
 ```
-<<<<<<< HEAD
-tactile-localization-system/
+tactile-sensor-pipeline/
 │
-├── phase1_piezoelectric/          ✅ Complete
-│   ├── firmware/                  ESP32 C code
-│   ├── data/                      583 labeled events CSV
-│   ├── results/                   Models + all plots
-│   ├── train_and_evaluate.py      Train RF + XGBoost
-│   ├── live_predict.py            Real-time prediction
+├── phase1_piezoelectric/              ✅ Complete
+│   ├── firmware/
+│   │   └── piezo_grid_117.ino         ESP32 C firmware — flash this first
+│   ├── data/
+│   │   └── piezo_electric_4sensor_data.csv   583 labeled events
+│   ├── results/
+│   │   ├── chart1_model_comparison.png
+│   │   ├── chart2_spatial.png
+│   │   ├── chart3_response_profile.png
+│   │   ├── results_eval.png
+│   │   ├── response_map.png
+│   │   ├── flowchart_esp32.png
+│   │   ├── flowchart_datacollection.png
+│   │   ├── flowchart_aimodel.png
+│   │   ├── hardware_setup.png
+│   │   └── live_demo.png
+│   ├── train_and_evaluate.py          Train RF + XGBoost, save models
+│   ├── live_predict.py                Real-time (X,Y) prediction with red dot
+│   ├── piezo_grid_117.ipynb           Complete Jupyter notebook
 │   └── README.md
 │
-├── phase2_acrylic_distance_study/ 🔄 In Progress
-│   ├── 2x2_distance_1/
+├── phase2_acrylic_distance_study/     🔄 In Progress
+│   ├── 2x2_distance_1/                Same spacing as Phase 1 baseline
 │   ├── 2x2_distance_2/
 │   ├── 2x2_distance_3/
+│   ├── 2x2_distance_4/
 │   ├── 3x3_distance_1/
 │   ├── 3x3_distance_2/
-│   ├── cross_matrix_tests/
+│   ├── 3x3_distance_3/
+│   ├── cross_matrix_tests/            Train 2×2 model, test on 3×3 pad
 │   └── README.md
 │
-├── phase3_fpga_deployment/        ⏳ Planned
-│   ├── train_mlp.py               PyTorch MLP training
-│   ├── quantize_int8.py           QAT INT8 quantization
+├── phase3_fpga_deployment/            ⏳ Planned
+│   ├── train_mlp.py                   PyTorch MLP [8→32→16→3 outputs]
+│   ├── quantize_int8.py               QAT INT8 quantization via brevitas
+│   ├── export_onnx.py                 Export to ONNX for hls4ml
 │   └── rtl/
-│       └── ema_outlier_4ch.v      Outlier detection RTL
+│       └── ema_outlier_4ch.v          EMA outlier detection RTL (verified)
 │
-├── phase4_cnt_piezoresistive/     ⏳ Planned
+├── phase4_cnt_piezoresistive/         ⏳ Planned
 │   ├── 2x2_woodpile/
 │   ├── 2x2_ccp/
 │   └── 2x2_gridwall/
 │
-├── phase5_geometry_comparison/    ⏳ Planned
+├── phase5_geometry_comparison/        ⏳ Planned
 │
-├── firmware/
-│   └── esp32_collector.ino        Universal collection firmware
+├── docs/
+│   └── research_log.md                Experiment-by-experiment log
 │
-└── docs/
-    └── research_log.md            Experiment log
-=======
-tactile-sensor-pipeline/
-│
-├── phase1_piezoelectric/          # Market piezo sensors — pipeline validation
-│   ├── hardware/                  # Wiring diagram, Wheatstone bridge schematic
-│   ├── firmware/                  # ESP32 Arduino code
-│   ├── data_collection/           # Collection scripts, raw CSV data
-│   └── model/                     # Jupyter notebooks: RF, XGBoost, MLP training
-│
-├── phase2_cnt_sensor/             # Custom 3D-printed MWCNT/PDMS sensor
-│   ├── fabrication/               # Ink formulation, DIW printing parameters
-│   ├── afe_design/                # Wheatstone bridge + INA128 + LPF schematics
-│   ├── characterization/          # Single-sensor batch characterization data
-│   └── data_collection/           # 4-sensor 2×2 array, labeled CSV datasets
-│
-├── phase3_fpga_deployment/        # INT8 quantized MLP on FPGA
-│   ├── cora_z7/                   # Vitis HLS manual inference engine
-│   ├── pynq_z2/                   # hls4ml auto-generated HLS
-│   └── rtl/                       # EMA outlier detection RTL (Verilog)
-│
-├── phase4_geometry_comparison/    # Three DIW geometries compared
-│   ├── ccp/                       # Concentric circle pattern
-│   ├── grid_wall/                 # Grid-wall hierarchical
-│   └── results/                   # RMSE comparison tables
-│
-├── phase5_transfer_learning/      # Fine-tuning across geometries
-│
-├── results/                       # Final tables, figures, plots
-│   └── figures/
-│
-├── docs/                          # Theory, protocol, research notes
-└── tools/                         # Utility scripts
->>>>>>> 9b1ad0721f9bd7665b7f2c068642aa9655cb0cbb
+└── README.md
 ```
 
 ---
 
 ## Quick Start
 
-<<<<<<< HEAD
+### Install dependencies
+
 ```bash
-# Clone
-git clone https://github.com/YOUR_USERNAME/tactile-localization-system
-cd tactile-localization-system
-
-# Install dependencies
 pip install scikit-learn xgboost joblib matplotlib \
-            pandas numpy pyserial torch
+            pandas numpy pyserial torch brevitas onnx hls4ml
+```
 
-# Run training on existing Phase 1 data
+### Phase 1 — Train on existing data
+
+```bash
 cd phase1_piezoelectric
 python train_and_evaluate.py
+```
 
-# Run live prediction (ESP32 must be connected)
+### Phase 1 — Live prediction (ESP32 must be connected)
+
+```bash
+# Close Arduino Serial Monitor first
 python live_predict.py
-=======
-### Dependencies
-
-```bash
-pip install numpy pandas scikit-learn xgboost torch brevitas hls4ml onnx matplotlib seaborn
 ```
 
-### Phase 1 — Run the baseline pipeline (piezoelectric)
+### Phase 1 — Collect fresh data
+
+Flash `firmware/piezo_grid_117.ino` to ESP32, then:
 
 ```bash
-cd phase1_piezoelectric/data_collection
-python collect_data.py --port /dev/ttyUSB0 --output ../data/raw_piezo.csv
-cd ../model
-jupyter notebook piezo_localization.ipynb
-```
-
-### Phase 2 — CNT sensor data collection
-
-```bash
-cd phase2_cnt_sensor/data_collection
-python collect_array_data.py --port /dev/ttyUSB0 --grid 5 --forces 50,100,200,300,500 --reps 10
-```
-
-### Phase 3 — Train and quantize MLP
-
-```bash
-cd phase3_fpga_deployment
-python train_mlp.py --data ../phase2_cnt_sensor/data_collection/array_data.csv
-python quantize_int8.py --model checkpoints/mlp_fp32.pth
-python export_onnx.py --model checkpoints/mlp_int8.pth
->>>>>>> 9b1ad0721f9bd7665b7f2c068642aa9655cb0cbb
+jupyter notebook piezo_grid_117.ipynb
 ```
 
 ---
 
-<<<<<<< HEAD
-## Hardware Used
+## Hardware
 
-```
-Phase 1-2 : ESP32 Dev Module (ADC1: GPIO32-35, 6 channels max)
-Phase 3+  : STM32 Nucleo-F446RE (16 ADC channels, no MUX needed)
-FPGA      : Xilinx Cora Z7-07S (Vitis HLS) + PYNQ-Z2 (hls4ml)
-Sensors   : Piezoelectric discs (Phase 1-2)
-            6wt% MWCNT/PDMS DIW-printed (Phase 4-5)
-AFE       : Wheatstone bridge + INA128 (G=100) + Sallen-Key LPF 50Hz
-```
+| Component | Specification |
+|-----------|---------------|
+| Sensor (Phase 1–2) | Market piezoelectric discs |
+| Sensor (Phase 4–5) | 6 wt% MWCNT/PDMS, DIW woodpile, 600 µm nozzle |
+| Sensitivity | 0.047 kPa⁻¹ (0–200 kPa range) |
+| Cure | 80°C × 2 hours on PET substrate |
+| MCU (Phase 1–2) | ESP32 Dev Module — ADC1 only (GPIO32–35) |
+| MCU (Phase 3+) | STM32 Nucleo-F446RE — 16 ADC channels |
+| Signal conditioning | Wheatstone bridge + INA128 (G=100) + Sallen-Key LPF 50 Hz |
+| FPGA (manual HLS) | Xilinx Cora Z7-07S, 125 MHz, Vitis HLS |
+| FPGA (auto HLS) | PYNQ-Z2 + hls4ml |
+
+### Sensor Pin Mapping (Phase 1)
+
+| Sensor | Position | ESP32 Pin | ADC Channel |
+|--------|----------|-----------|-------------|
+| S1 | Top-left (0, 0) | GPIO32 | ADC1_CH4 |
+| S2 | Top-right (10, 0) | GPIO33 | ADC1_CH5 |
+| S3 | Bottom-left (0, 14) | GPIO34 | ADC1_CH6 |
+| S4 | Bottom-right (10, 14) | GPIO35 | ADC1_CH7 |
+
+---
+
+## Key Results Table (Updated as Experiments Complete)
+
+| Geometry | Array | Spacing | RF RMSE (mm) | MLP FP32 (mm) | INT8 (mm) |
+|----------|-------|---------|--------------|---------------|-----------|
+| Piezoelectric | 2×2 | Cardboard corners | 14.01 (mean) | TBD | TBD |
+| Piezoelectric | 2×2 | Acrylic dist-1 | TBD | TBD | TBD |
+| Piezoelectric | 3×3 | Acrylic dist-1 | TBD | TBD | TBD |
+| Woodpile 800 µm | 2×2 | Optimal | TBD | TBD | TBD |
+| CCP 800 µm | 2×2 | Optimal | TBD | TBD | TBD |
+| Grid-wall PWGM | 2×2 | Optimal | TBD | TBD | TBD |
+
+---
+
+## CNT/PDMS Sensor Electrical Connection Method
+
+Wires are **never pinched** into the sensor body. Correct procedure:
+
+1. Place copper tape pads (5 mm × 15 mm) on PET substrate **before** printing
+2. Print woodpile directly onto copper pads — first filament bonds electrically during cure
+3. Apply silver paste at filament-to-copper junction after curing
+4. Cure silver paste at room temperature 2–4 hours or 60°C for 30 minutes
+5. Solder 28 AWG stranded wire to copper tape **only** — never to sensor body or paste
+
+---
+
+## Publications (In Preparation)
+
+- **Paper 1:** End-to-end tactile localization pipeline with optimal sensor spacing study — *IEEE Transactions on Instrumentation and Measurement*
+- **Paper 2:** Geometry-dependent localization accuracy in DIW CNT/PDMS arrays — *Nanoscale Advances*
+- **Paper 3:** INT8 quantization characterization for piezoresistive tactile localization — *IEEE Sensors Letters*
+
+---
+
+## Patents (Provisional — Filing Planned September 2026)
+
+- P1: Optimal sensor spacing method for tactile localization arrays
+- P2: Cross-matrix model generalization method
+- P3: Sensor-agnostic localization pipeline
+- P4: DIW CNT/PDMS array with optimized geometry
+- P5: FPGA INT8 real-time tactile system
 
 ---
 
 ## References
 
-1. Sidhu, Misra & Bhardwaj — *Nanoscale Advances* 2025
-   DOI: 10.1039/d5na00796h
-
-2. Wang & Dou — *Sensors* 2026
-   DOI: 10.3390/s26051559
-=======
-## Hardware Overview
-
-| Component | Specification |
-|---|---|
-| Sensor material | 6 wt% MWCNT/PDMS, DIW woodpile |
-| Nozzle diameter | 600 µm |
-| Cure | 80°C, 2 hours on PET substrate |
-| Pore size | ~609 µm (from paper SEM) |
-| Sensitivity | 0.047 kPa⁻¹ (0–200 kPa range) |
-| Signal conditioning | Wheatstone bridge + INA128 (G=100) |
-| Anti-aliasing filter | 2nd-order Sallen-Key LPF, 50 Hz |
-| ADC | ESP32 12-bit, 100 Hz, ADC1 only |
-| FPGA (manual HLS) | Xilinx Cora Z7-07S, 125 MHz |
-| FPGA (auto HLS) | PYNQ-Z2 + hls4ml |
-
-## Electrical Connections — CNT/PDMS Sensor
-
-Wires are **not pinched** into the structure. Correct method:
-
-1. Place copper tape pads (5 mm × 15 mm) on PET substrate **before** printing
-2. Print woodpile directly onto copper pads — first filament bonds during cure
-3. Apply silver paste at the filament-to-copper junction after curing
-4. Let silver paste cure (2–4 hours RT or 30 min at 60°C)
-5. Solder 28 AWG stranded wire to copper tape only — never to the sensor body
-
----
-
-## Key Results (to be filled as experiments complete)
-
-| Geometry | Sensitivity (kPa⁻¹) | RF RMSE (mm) | MLP FP32 (mm) | INT8 (mm) |
-|---|---|---|---|---|
-| Woodpile 800 µm | 0.047 (paper) | TBD | TBD | TBD |
-| CCP 800 µm | TBD | TBD | TBD | TBD |
-| Grid-wall PWGM | TBD | TBD | TBD | TBD |
-
----
-
-## Publications
-
-- Paper 1 (in preparation): End-to-end tactile perception pipeline — IEEE Sensors Journal / IEEE Embedded Systems Letters
-- Paper 2 (planned): Geometry-dependent localization accuracy — Nanoscale Advances
->>>>>>> 9b1ad0721f9bd7665b7f2c068642aa9655cb0cbb
+1. Sidhu, J.S., Misra, A. & Bhardwaj, A. *Nanoscale Advances* (2025). DOI: 10.1039/d5na00796h
+2. Wang, Z. & Dou, X. *Sensors* 26, 1559 (2026). DOI: 10.3390/s26051559
+3. Tang, Z. et al. *ACS Applied Materials & Interfaces* 12(25), 28669 (2020)
+4. Fekiri, C. et al. *IJPEM* 23(4), 453 (2022)
 
 ---
 
 ## License
 
-<<<<<<< HEAD
 Private repository — All rights reserved.
-Patent applications pending — IPO India.
-=======
-Private repository. All rights reserved.  
+Patent applications pending — IPO India — © 2025–2026 NIT Jalandhar Tactile Sensing Research Group
 © 2025–2026 NIT Jalandhar — Tactile Sensing Research Group
 >>>>>>> 9b1ad0721f9bd7665b7f2c068642aa9655cb0cbb
