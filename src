@@ -1,0 +1,352 @@
+// ============================================================
+// PIEZO 4-SENSOR ARRAY — 117 GRID POINTS
+// 13 rows × 9 cols on 14cm × 10cm pad
+// 5 punches per point = 585 total events
+//
+// WIRING (no resistors — gentle taps only):
+//   S1 top-left     → GPIO32
+//   S2 top-right    → GPIO33
+//   S3 bottom-left  → GPIO34
+//   S4 bottom-right → GPIO35
+//   All GND (black wires) → any GND pin on ESP32
+//
+// IMPORTANT: tap gently — no hard punches without resistors
+// If ADC reads 4095 consistently → too hard, ease off
+// ============================================================
+#include <WiFi.h>
+
+// ============================================================
+// PIEZO 4-SENSOR ARRAY — 117 GRID POINTS
+
+#define S1_PIN  32
+#define S2_PIN  33
+#define S3_PIN  34
+#define S4_PIN  35
+
+// ── GRID ────────────────────────────────────────────────────
+#define GRID_COLS        9
+#define GRID_ROWS        13
+#define PAD_W            10.0f
+#define PAD_H            14.0f
+#define PUNCHES_PER_PT   5
+
+// ── DETECTION ───────────────────────────────────────────────
+// HIT_THRESHOLD: raise if false triggers, lower if misses taps
+#define HIT_THRESHOLD    80
+#define PEAK_WINDOW_MS   100
+#define COOLDOWN_MS      600
+#define BASELINE_SAMPLES 200
+
+// ── STATE ────────────────────────────────────────────────────
+int   pins[4]      = {S1_PIN, S2_PIN, S3_PIN, S4_PIN};
+int   baseline[4]  = {0, 0, 0, 0};
+float cur_x        = 0.0f;
+float cur_y        = 0.0f;
+int   punch_count  = 0;
+int   total_done   = 0;
+bool  running      = false;
+
+float x_step;
+float y_step;
+
+// ── COMMAND BUFFER ───────────────────────────────────────────
+String cmd = "";
+
+// ── CALIBRATE BASELINE ──────────────────────────────────────
+void calibrateBaseline()
+{
+    Serial.println("[CAL] Calibrating — do not touch pad...");
+    delay(800);
+
+    long acc[4] = {0, 0, 0, 0};
+
+    for (int s = 0; s < BASELINE_SAMPLES; s++)
+    {
+        for (int c = 0; c < 4; c++)
+            acc[c] += analogRead(pins[c]);
+        delayMicroseconds(500);
+    }
+
+    for (int c = 0; c < 4; c++)
+        baseline[c] = (int)(acc[c] / BASELINE_SAMPLES);
+
+    Serial.print("[CAL] Baselines: ");
+    for (int c = 0; c < 4; c++)
+    {
+        Serial.print("S");
+        Serial.print(c + 1);
+        Serial.print("=");
+        Serial.print(baseline[c]);
+        if (c < 3) Serial.print("  ");
+    }
+    Serial.println();
+    Serial.println("[CAL] Done.");
+}
+
+// ── PARSE SERIAL COMMANDS ────────────────────────────────────
+void parseSerial()
+{
+    while (Serial.available())
+    {
+        char c = (char)Serial.read();
+
+        if (c == '\n' || c == '\r')
+        {
+            cmd.trim();
+
+            if (cmd.length() == 0)
+            {
+                cmd = "";
+                return;
+            }
+
+            // ── START ────────────────────────────────────────
+            if (cmd == "START")
+            {
+                cur_x       = 0.0f;
+                cur_y       = 0.0f;
+                punch_count = 0;
+                total_done  = 0;
+                running     = true;
+
+                Serial.println("[START] Collection started.");
+                Serial.print("[READY] X=");
+                Serial.print(cur_x, 4);
+                Serial.print(" Y=");
+                Serial.println(cur_y, 4);
+            }
+
+            // ── STOP ─────────────────────────────────────────
+            else if (cmd == "STOP")
+            {
+                running = false;
+                Serial.println("[STOP] Collection paused.");
+            }
+
+            // ── RESUME ───────────────────────────────────────
+            else if (cmd == "RESUME")
+            {
+                running = true;
+                Serial.print("[RESUME] X=");
+                Serial.print(cur_x, 4);
+                Serial.print(" Y=");
+                Serial.println(cur_y, 4);
+            }
+
+            // ── CAL ──────────────────────────────────────────
+            else if (cmd == "CAL")
+            {
+                running = false;
+                calibrateBaseline();
+            }
+
+            // ── STATUS ───────────────────────────────────────
+            else if (cmd == "STATUS")
+            {
+                Serial.print("[STATUS] running=");
+                Serial.print(running);
+                Serial.print(" X=");
+                Serial.print(cur_x, 4);
+                Serial.print(" Y=");
+                Serial.print(cur_y, 4);
+                Serial.print(" punch=");
+                Serial.print(punch_count);
+                Serial.print("/");
+                Serial.print(PUNCHES_PER_PT);
+                Serial.print(" total=");
+                Serial.println(total_done);
+            }
+
+            // ── THRESHOLD adjust ─────────────────────────────
+            // Format: THR 120
+            else if (cmd.startsWith("THR "))
+            {
+                int val = cmd.substring(4).toInt();
+                // stored as global — update message only
+                Serial.print("[THR] Note: recompile to change. Current=");
+                Serial.println(HIT_THRESHOLD);
+            }
+
+            else
+            {
+                Serial.println("[WARN] Unknown command: " + cmd);
+            }
+
+            cmd = "";
+        }
+        else
+        {
+            cmd += c;
+        }
+    }
+}
+
+// ── ADVANCE TO NEXT GRID POINT ───────────────────────────────
+void advanceGrid()
+{
+    punch_count = 0;
+
+    // Move right along current row
+    cur_x += x_step;
+
+    // End of row — go to next row
+    if (cur_x > PAD_W + 0.01f)
+    {
+        cur_x = 0.0f;
+        cur_y += y_step;
+    }
+
+    // All grid points done
+    if (cur_y > PAD_H + 0.01f)
+    {
+        Serial.println("[COMPLETE] All 117 grid points done. 585 events collected.");
+        running = false;
+        return;
+    }
+
+    // Signal Jupyter to update display
+    Serial.print("[NEXT] X=");
+    Serial.print(cur_x, 4);
+    Serial.print(" Y=");
+    Serial.println(cur_y, 4);
+}
+
+// ── SETUP ────────────────────────────────────────────────────
+void setup()
+{
+    Serial.begin(115200);
+
+    // Disable WiFi and Bluetooth for clean ADC1 readings
+    WiFi.mode(WIFI_OFF);
+    btStop();
+    delay(200);
+
+    // Compute grid steps
+    x_step = PAD_W / (float)(GRID_COLS - 1);   // 1.25 cm
+    y_step = PAD_H / (float)(GRID_ROWS - 1);   // 1.1667 cm
+
+    Serial.println();
+    Serial.println("============================================");
+    Serial.println(" PIEZO 4-SENSOR — 117 GRID POINT COLLECTOR");
+    Serial.println("============================================");
+    Serial.println(" Pins: S1=GPIO32  S2=GPIO33");
+    Serial.println("       S3=GPIO34  S4=GPIO35");
+    Serial.println(" Grid: 13 rows x 9 cols = 117 points");
+    Serial.println(" Taps : 5 per point = 585 total");
+    Serial.println("--------------------------------------------");
+    Serial.println(" Commands:");
+    Serial.println("   START   — begin collection from (0,0)");
+    Serial.println("   STOP    — pause");
+    Serial.println("   RESUME  — continue from current point");
+    Serial.println("   CAL     — recalibrate baseline");
+    Serial.println("   STATUS  — print current state");
+    Serial.println("--------------------------------------------");
+    Serial.println(" CSV header:");
+    Serial.println(" DATA,s1,s2,s3,s4,n1,n2,n3,n4,x_cm,y_cm,punch_num");
+    Serial.println("============================================");
+    Serial.println();
+
+    calibrateBaseline();
+
+    Serial.println("[WAIT] Send START from Jupyter when ready.");
+}
+
+// ── MAIN LOOP ────────────────────────────────────────────────
+void loop()
+{
+    parseSerial();
+
+    if (!running) return;
+
+    // ── POLL ALL 4 CHANNELS ──────────────────────────────────
+    int raw[4];
+    for (int c = 0; c < 4; c++)
+        raw[c] = analogRead(pins[c]);
+
+    // ── TRIGGER CHECK ────────────────────────────────────────
+    bool triggered = false;
+    for (int c = 0; c < 4; c++)
+    {
+        if (abs(raw[c] - baseline[c]) > HIT_THRESHOLD)
+        {
+            triggered = true;
+            break;
+        }
+    }
+
+    if (!triggered)
+    {
+        delayMicroseconds(300);
+        return;
+    }
+
+    // ── PEAK CAPTURE WINDOW ──────────────────────────────────
+    // Sample all channels for PEAK_WINDOW_MS and record max
+    int peak[4] = {0, 0, 0, 0};
+    unsigned long t0 = millis();
+
+    while (millis() - t0 < PEAK_WINDOW_MS)
+    {
+        for (int c = 0; c < 4; c++)
+        {
+            int v = abs(analogRead(pins[c]) - baseline[c]);
+            if (v > peak[c]) peak[c] = v;
+        }
+        delayMicroseconds(200);
+    }
+
+    // ── VALIDATE ─────────────────────────────────────────────
+    // At least one channel must exceed threshold
+    int max_peak = 0;
+    for (int c = 0; c < 4; c++)
+        if (peak[c] > max_peak) max_peak = peak[c];
+
+    if (max_peak < HIT_THRESHOLD)
+    {
+        delay(COOLDOWN_MS);
+        return;
+    }
+
+    // ── NORMALIZE ────────────────────────────────────────────
+    // Divide each channel by the maximum so dominant = 1.0
+    // This removes absolute amplitude variation between taps
+    float norm[4];
+    for (int c = 0; c < 4; c++)
+        norm[c] = (float)peak[c] / (float)(max_peak + 1);
+
+    // ── LOG CSV LINE ─────────────────────────────────────────
+    punch_count++;
+    total_done++;
+
+    Serial.print("DATA,");
+    Serial.print(peak[0]); Serial.print(",");
+    Serial.print(peak[1]); Serial.print(",");
+    Serial.print(peak[2]); Serial.print(",");
+    Serial.print(peak[3]); Serial.print(",");
+    Serial.print(norm[0], 5); Serial.print(",");
+    Serial.print(norm[1], 5); Serial.print(",");
+    Serial.print(norm[2], 5); Serial.print(",");
+    Serial.print(norm[3], 5); Serial.print(",");
+    Serial.print(cur_x,   4); Serial.print(",");
+    Serial.print(cur_y,   4); Serial.print(",");
+    Serial.println(punch_count);
+
+    // ── PROGRESS ─────────────────────────────────────────────
+    Serial.print("[PT] (");
+    Serial.print(cur_x, 2);
+    Serial.print(",");
+    Serial.print(cur_y, 2);
+    Serial.print(") punch=");
+    Serial.print(punch_count);
+    Serial.print("/");
+    Serial.print(PUNCHES_PER_PT);
+    Serial.print("  total=");
+    Serial.println(total_done);
+
+    // ── ADVANCE AFTER 5 PUNCHES ──────────────────────────────
+    if (punch_count >= PUNCHES_PER_PT)
+        advanceGrid();
+
+    // ── COOLDOWN ─────────────────────────────────────────────
+    delay(COOLDOWN_MS);
+}
