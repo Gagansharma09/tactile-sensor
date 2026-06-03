@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.env
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Models (large files — store in releases or LFS)
+*.pkl
+*.onnx
+*.h5
+*.pt
+*.pth
+
+# Data (optional — uncomment to exclude raw data)
+# *.csv
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Arduino
+*.hex
+build/
+
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+
+# IDE
+.vscode/
+.idea/
