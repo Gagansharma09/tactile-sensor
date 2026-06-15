@@ -131,18 +131,4 @@ Record for each geometry:
 | LUT% | N/A | TBD | — |
 | Power (W) | N/A | TBD | — |
 
----
 
-## 3.7 EMA Outlier Pre-Filter (RTL Bridge)
-
-The EMA outlier detection engine from the separate RTL project can be deployed as a **pre-filter** before the MLP inference block:
-
-```
-4-channel ADC stream
-    → EMA outlier detector (existing RTL, 2.88% LUT, 0.124W)
-    → Flag noisy/artefact samples
-    → Only pass clean samples to MLP inference block
-    → (X, Y, Force) output
-```
-
-This directly bridges the two projects on the same FPGA fabric. See `rtl/` for the verified Verilog code.
