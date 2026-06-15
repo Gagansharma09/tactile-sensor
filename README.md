@@ -249,6 +249,6 @@ Wires are **never pinched** into the sensor body. Correct procedure:
 ## License
 
 Private repository — All rights reserved.
-Patent applications pending — IPO India — © 2025–2026 NIT Jalandhar Tactile Sensing Research Group
-© 2025–2026 NIT Jalandhar — Tactile Sensing Research Group
+Patent applications pending — IPO India — © 2025–2026 NIT Jalandhar Tactile Sensing Research 
+© 2025–2026 NIT Jalandhar 
 >>>>>>> 9b1ad0721f9bd7665b7f2c068642aa9655cb0cbb
