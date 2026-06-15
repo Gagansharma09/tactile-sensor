@@ -24,8 +24,8 @@ The sensor fabrication and material characterization follow the methodology esta
 ```
 Market Piezoelectric Sensor          Custom MWCNT/PDMS Sensor
         ↓                                      ↓
-  Wheatstone Bridge              Wheatstone Bridge + INA128
-        ↓                                      ↓
+                                    Wheatstone Bridge + INA128
+                                              ↓
    ESP32 ADC1                           STM32 ADC
    (GPIO32-35)                        (16 channels)
         ↓                                      ↓
