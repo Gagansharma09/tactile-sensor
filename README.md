@@ -1,5 +1,5 @@
 # Tactile Pressure Localization System
-### NIT Jalandhar — Minor Project Phase-II (2025–26)
+### NIT Jalandhar —  Project Phase (2025–26)
 
 **Student:** Gagan Sharma (23113024)  
 **Supervisor:** Dr. Aviral Mishra  
