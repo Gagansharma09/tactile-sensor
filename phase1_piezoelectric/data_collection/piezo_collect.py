@@ -1,233 +1,298 @@
-"""
-piezo_collect.py  —  run this in Jupyter or as a script
+# ============================================================
+# CELL 3 — RUN ONE SWEEP (run 5 times)
+# ============================================================
 
-Automates the full 4-position × 10-punch data collection session.
-Guides you through each position, sends SET_POS commands automatically,
-waits for 10 punches, then moves to the next position.
+existing  = sorted(glob.glob(f'{SAVE_DIR}/sweep_*.csv'))
+complete  = [f for f in existing if 'autosave' not in f]
+sweep_num = len(complete) + 1
 
-Usage in Jupyter:
-    %run piezo_collect.py
+# GRID — 15x15, 10mm spacing, starts at 0
+GRID_POSITIONS = []
+for row in range(15):
+    for col in range(15):
+        x = round(col * 1.0, 2)
+        y = round(row * 1.0, 2)
+        GRID_POSITIONS.append((x, y))
 
-Or terminal:
-    python piezo_collect.py --port /dev/ttyUSB0
-"""
+TOTAL_PTS = len(GRID_POSITIONS)  # 225
 
-import serial
-import time
-import os
-import pandas as pd
-import matplotlib.pyplot as plt
-import matplotlib.patches as patches
-import argparse
+print(f"Grid: 15x15 = {TOTAL_PTS} points")
+print(f"X: {GRID_POSITIONS[0][0]} to {GRID_POSITIONS[-1][0]} cm")
+print(f"Y: {GRID_POSITIONS[0][1]} to {GRID_POSITIONS[-1][1]} cm")
+print(f"First: {GRID_POSITIONS[0]}  Last: {GRID_POSITIONS[-1]}")
 
-# ── CONFIG ──────────────────────────────────────────────────
-PORT       = "/dev/ttyUSB0"   # change to COM5 etc on Windows
-BAUD       = 115200
-OUTPUT_CSV = "data/piezo_punches.csv"
+if sweep_num > TOTAL_SWEEPS:
+    print(f"All {TOTAL_SWEEPS} sweeps done. Run Cell 4.")
+else:
+    autosave_path = f'{SAVE_DIR}/sweep_{sweep_num}_autosave.csv'
+    records  = []
+    pts_done = 0
 
-# Grid positions: (label, x_cm, y_cm)
-POSITIONS = [
-    ("P1 — Top-Left",    2.5,  3.5),
-    ("P2 — Top-Right",   7.5,  3.5),
-    ("P3 — Bottom-Left", 2.5, 10.5),
-    ("P4 — Bottom-Right",7.5, 10.5),
-]
+    if os.path.exists(autosave_path):
+        df_resume = pd.read_csv(autosave_path)
+        records   = df_resume.to_dict('records')
+        pts_done  = len(records)
+        print(f"RESUMING from point {pts_done}")
+    else:
+        print(f"Starting Sweep {sweep_num} of {TOTAL_SWEEPS}")
 
-PUNCHES_PER_POS = 10
-# ────────────────────────────────────────────────────────────
+    print(f"Points remaining: {TOTAL_PTS - pts_done}")
+    print("Starting in 3 seconds...")
+    time.sleep(3)
 
-
-def show_grid(current_pos_idx):
-    """Show the 14×10 pad with sensor positions and current target."""
-    fig, ax = plt.subplots(figsize=(5, 7))
-    ax.set_xlim(0, 10)
-    ax.set_ylim(0, 14)
-    ax.set_aspect('equal')
-    ax.invert_yaxis()
-    ax.set_xlabel("Width (cm)")
-    ax.set_ylabel("Length (cm)")
-    ax.set_title("Punch Target", fontsize=14, fontweight='bold')
-
-    # Grid lines
-    ax.axhline(7,  color='gray', linewidth=1, linestyle='--')
-    ax.axvline(5,  color='gray', linewidth=1, linestyle='--')
-    ax.add_patch(patches.Rectangle((0,0), 10, 14, fill=False,
-                                   edgecolor='black', linewidth=2))
-
-    # Sensor positions
-    sensors = [(0,0,'S1'),(10,0,'S2'),(0,14,'S3'),(10,14,'S4')]
-    for sx, sy, sl in sensors:
-        ax.plot(sx, sy, 'ks', markersize=12)
-        ax.annotate(sl, (sx, sy), textcoords="offset points",
-                    xytext=(5, 5), fontsize=10, color='black')
-
-    # All punch positions
-    colors = ['#AEDFF7','#AEDFF7','#AEDFF7','#AEDFF7']
-    for i, (label, x, y) in enumerate(POSITIONS):
-        color = '#FF6B35' if i == current_pos_idx else '#AEDFF7'
-        ax.plot(x, y, 'o', markersize=18, color=color,
-                markeredgecolor='black', markeredgewidth=1.5)
-        ax.annotate(f"P{i+1}", (x, y), ha='center', va='center',
-                    fontsize=10, fontweight='bold')
-
-    label, tx, ty = POSITIONS[current_pos_idx]
-    ax.set_title(f"Punch here → {label}\n({tx}cm, {ty}cm)", 
-                 fontsize=13, fontweight='bold', color='#FF6B35')
-    plt.tight_layout()
-    plt.savefig(f"data/target_P{current_pos_idx+1}.png", dpi=80)
-    plt.show()
-    plt.close()
-
-
-def collect(port=PORT):
-    os.makedirs("data", exist_ok=True)
-
-    print(f"\nConnecting to {port}...")
-    try:
-        ser = serial.Serial(port, BAUD, timeout=2)
-    except serial.SerialException as e:
-        print(f"ERROR: {e}")
-        print("Check port name. On Mac/Linux: ls /dev/tty*")
-        print("On Windows: check Device Manager for COM port")
-        return
-
-    time.sleep(2.5)  # wait for ESP32 boot
-
-    # Flush boot messages
+    ser.write(b'START\n')
+    time.sleep(0.5)
     while ser.in_waiting:
         ser.readline()
 
-    print("Connected.\n")
+    last_vals = [0, 0, 0, 0]
+    ADC_MAX   = 4095.0
+    VREF      = 3.3
 
-    rows = []
-    total_punches = len(POSITIONS) * PUNCHES_PER_POS
+    def adc_to_v(val):
+        return round((val / ADC_MAX) * VREF, 4)
 
-    for pos_idx, (pos_label, x, y) in enumerate(POSITIONS):
+    def draw_pad(current_idx, done, total, recs, swp, lv):
+        if current_idx < len(GRID_POSITIONS):
+            cx, cy = GRID_POSITIONS[current_idx]
+        else:
+            cx, cy = GRID_POSITIONS[-1]
 
-        print("=" * 50)
-        print(f"POSITION {pos_idx+1}/4 — {pos_label}")
-        print(f"Coordinates: X={x}cm, Y={y}cm")
-        print(f"Punches needed: {PUNCHES_PER_POS}")
-        print("=" * 50)
+        fig, axes = plt.subplots(1, 2, figsize=(14, 7),
+            gridspec_kw={'width_ratios': [1.2, 1]})
 
-        # Show visual guide
-        try:
-            show_grid(pos_idx)
-        except Exception:
-            pass  # skip if matplotlib not available
+        ax = axes[0]
+        ax.set_xlim(-1.5, PAD_W + 1.5)
+        ax.set_ylim(-1.5, PAD_H + 1.5)
+        ax.set_aspect('equal')
+        ax.invert_yaxis()
+        ax.add_patch(mpatches.Rectangle(
+            (0, 0), PAD_W, PAD_H,
+            fill=True, facecolor='#F8FAFC',
+            edgecolor='#0D1B4B', linewidth=2.5))
 
-        input(f"\nPosition yourself at {pos_label}. Press ENTER when ready...")
+        for gx, gy in GRID_POSITIONS:
+            ax.plot(gx, gy, 'o', markersize=4,
+                color='#CBD5E1', zorder=2)
 
-        # Send position command to ESP32
-        cmd = f"SET_POS {x} {y}\n"
-        ser.write(cmd.encode())
-        time.sleep(0.2)
+        completed = set()
+        for r in recs:
+            completed.add((r['x_cm'], r['y_cm']))
+        for gx, gy in completed:
+            ax.plot(gx, gy, 'o', markersize=7,
+                color='#22C55E', alpha=0.9, zorder=3)
 
-        # Drain any response
-        while ser.in_waiting:
-            line = ser.readline().decode('utf-8', errors='ignore').strip()
-            if line:
-                print(f"  ESP32: {line}")
+        ax.plot(cx, cy, '*', markersize=30,
+            color='#EF4444', zorder=8,
+            markeredgecolor='#991B1B',
+            markeredgewidth=1.5)
+        ax.annotate(
+            f'  TAP HERE\n  ({cx:.1f}, {cy:.1f})',
+            (cx, cy), xytext=(12, -20),
+            textcoords='offset points',
+            fontsize=10, fontweight='bold',
+            color='#EF4444')
 
-        print(f"\nPUNCH! Punch {PUNCHES_PER_POS} times at {pos_label}")
-        print("(Waiting for data...)\n")
+        for sx, sy, sl in [
+            (0, 0, 'S1'), (PAD_W, 0, 'S2'),
+            (0, PAD_H, 'S3'), (PAD_W, PAD_H, 'S4')
+        ]:
+            ax.plot(sx, sy, 's', markersize=14,
+                color='#0D1B4B', zorder=7)
+            ax.annotate(sl, (sx, sy),
+                xytext=(6, -6),
+                textcoords='offset points',
+                fontsize=9, fontweight='bold',
+                color='white')
 
-        punches_received = 0
-        while punches_received < PUNCHES_PER_POS:
-            try:
-                line = ser.readline().decode('utf-8', errors='ignore').strip()
-            except Exception:
-                continue
+        ax.set_title(
+            f'SWEEP {swp}/{TOTAL_SWEEPS}  '
+            f'Point {done+1} of {total}',
+            fontsize=13, fontweight='bold',
+            color='#0D1B4B')
+        ax.set_xlabel('X (cm)', fontsize=11)
+        ax.set_ylabel('Y (cm)', fontsize=11)
+        ax.grid(alpha=0.1)
 
-            if not line:
-                continue
+        ax2 = axes[1]
+        ax2.axis('off')
+        pct = done / total * 100
 
-            # Data line starts with EVENT
-            if line.startswith("EVENT,"):
-                parts = line.split(",")
-                if len(parts) >= 12:
-                    row = {
-                        "s1_peak":  int(parts[1]),
-                        "s2_peak":  int(parts[2]),
-                        "s3_peak":  int(parts[3]),
-                        "s4_peak":  int(parts[4]),
-                        "s1_norm":  float(parts[5]),
-                        "s2_norm":  float(parts[6]),
-                        "s3_norm":  float(parts[7]),
-                        "s4_norm":  float(parts[8]),
-                        "true_x":   float(parts[9]),
-                        "true_y":   float(parts[10]),
-                        "punch_id": int(parts[11]),
-                    }
-                    rows.append(row)
-                    punches_received += 1
+        ax2.text(0.5, 0.96,
+            f'SWEEP {swp} / {TOTAL_SWEEPS}',
+            ha='center', fontsize=14,
+            fontweight='bold', color='#0D1B4B',
+            transform=ax2.transAxes)
+        ax2.text(0.5, 0.81, f'{done}',
+            ha='center', fontsize=52,
+            fontweight='bold', color='#0A7EA4',
+            transform=ax2.transAxes)
+        ax2.text(0.5, 0.70,
+            f'of {total} — {pct:.0f}%',
+            ha='center', fontsize=12,
+            color='#64748B',
+            transform=ax2.transAxes)
 
-                    collected_total = (pos_idx * PUNCHES_PER_POS) + punches_received
-                    bar = "█" * punches_received + "░" * (PUNCHES_PER_POS - punches_received)
-                    print(f"  [{bar}] {punches_received}/{PUNCHES_PER_POS}  "
-                          f"S1={row['s1_peak']:4d} S2={row['s2_peak']:4d} "
-                          f"S3={row['s3_peak']:4d} S4={row['s4_peak']:4d}  "
-                          f"Total: {collected_total}/{total_punches}")
+        ax2.add_patch(mpatches.FancyBboxPatch(
+            (0.1, 0.62), 0.8, 0.04,
+            boxstyle='round,pad=0.01',
+            facecolor='#E2E8F0', edgecolor='none',
+            transform=ax2.transAxes))
+        fill_w = max(0.005, 0.8 * (done / total))
+        ax2.add_patch(mpatches.FancyBboxPatch(
+            (0.1, 0.62), fill_w, 0.04,
+            boxstyle='round,pad=0.01',
+            facecolor='#0A7EA4', edgecolor='none',
+            transform=ax2.transAxes))
 
-            elif "[DONE]" in line:
-                print(f"\n  ✓ {pos_label} complete!")
+        ax2.text(0.5, 0.54,
+            f'TAP AT: ({cx:.1f}, {cy:.1f}) cm',
+            ha='center', fontsize=12,
+            fontweight='bold', color='#EF4444',
+            transform=ax2.transAxes,
+            bbox=dict(boxstyle='round,pad=0.4',
+                facecolor='#FEF2F2',
+                edgecolor='#EF4444', linewidth=1.5))
 
-            elif "[INFO]" not in line and line:
-                print(f"  {line}")
+        ax2.text(0.5, 0.46,
+            'Last tap — ADC  |  Voltage',
+            ha='center', fontsize=10,
+            fontweight='bold', color='#0D1B4B',
+            transform=ax2.transAxes)
 
-        print()
+        colors = ['#2196F3','#FF9800','#4CAF50','#9C27B0']
+        labels = ['S1','S2','S3','S4']
+        ypos   = [0.38, 0.29, 0.20, 0.11]
+        mx     = max(lv) if max(lv) > 0 else 1
 
-    ser.close()
+        for i, (lb, yp, col) in enumerate(
+                zip(labels, ypos, colors)):
+            v  = lv[i]
+            vv = adc_to_v(v)
+            bw = 0.55 * (v / mx)
+            ax2.add_patch(mpatches.FancyBboxPatch(
+                (0.15, yp-0.03), 0.55, 0.065,
+                boxstyle='round,pad=0.01',
+                facecolor='#F1F5F9', edgecolor='#CBD5E1',
+                transform=ax2.transAxes))
+            if bw > 0.005:
+                ax2.add_patch(mpatches.FancyBboxPatch(
+                    (0.15, yp-0.03), bw, 0.065,
+                    boxstyle='round,pad=0.01',
+                    facecolor=col, alpha=0.8,
+                    edgecolor='none',
+                    transform=ax2.transAxes))
+            ax2.text(0.13, yp+0.003, lb,
+                ha='right', va='center',
+                fontsize=9, fontweight='bold', color=col,
+                transform=ax2.transAxes)
+            ax2.text(0.71, yp+0.003, f'{v:5d}',
+                ha='left', va='center',
+                fontsize=9, fontweight='bold', color=col,
+                transform=ax2.transAxes)
+            ax2.text(0.87, yp+0.003, f'{vv:.3f}V',
+                ha='left', va='center',
+                fontsize=9, color='#374151',
+                transform=ax2.transAxes)
 
-    # ── SAVE ────────────────────────────────────────────────
-    df = pd.DataFrame(rows)
-    df.to_csv(OUTPUT_CSV, index=False)
+        plt.tight_layout(pad=2.0)
+        plt.show()
+        plt.close()
+
+    try:
+        while pts_done < TOTAL_PTS:
+            current_idx = pts_done
+            clear_output(wait=True)
+            draw_pad(current_idx, pts_done,
+                     TOTAL_PTS, records,
+                     sweep_num, last_vals)
+
+            timeout_start = time.time()
+            got_data      = False
+
+            while not got_data:
+                if time.time() - timeout_start > 25:
+                    cx, cy = GRID_POSITIONS[current_idx]
+                    print(f"  Waiting at ({cx:.1f},{cy:.1f})")
+                    print("  Tap FIRMLY with pen tip")
+                    timeout_start = time.time()
+
+                if not ser.in_waiting:
+                    time.sleep(0.03)
+                    continue
+
+                try:
+                    line = ser.readline().decode(
+                        'utf-8', errors='ignore').strip()
+                except:
+                    continue
+
+                if not line.startswith('DATA,'):
+                    continue
+
+                parts = line.split(',')
+                if len(parts) < 11:
+                    continue
+
+                try:
+                    s1 = int(parts[1])
+                    s2 = int(parts[2])
+                    s3 = int(parts[3])
+                    s4 = int(parts[4])
+                    n1 = float(parts[5])
+                    n2 = float(parts[6])
+                    n3 = float(parts[7])
+                    n4 = float(parts[8])
+                    tx, ty = GRID_POSITIONS[pts_done]
+                except:
+                    continue
+
+                if max(s1, s2, s3, s4) < 15:
+                    print(f"  [NOISE] max={max(s1,s2,s3,s4)} — tap harder")
+                    continue
+
+                last_vals = [s1, s2, s3, s4]
+                v1 = adc_to_v(s1); v2 = adc_to_v(s2)
+                v3 = adc_to_v(s3); v4 = adc_to_v(s4)
+
+                records.append({
+                    's1':s1,'s2':s2,'s3':s3,'s4':s4,
+                    'v1':v1,'v2':v2,'v3':v3,'v4':v4,
+                    'n1':n1,'n2':n2,'n3':n3,'n4':n4,
+                    'x_cm':tx,'y_cm':ty,
+                    'sweep':sweep_num,
+                    'point_num':pts_done+1
+                })
+
+                pts_done += 1
+                got_data  = True
+
+                # AUTO-SAVE EVERY TAP
+                pd.DataFrame(records).to_csv(
+                    autosave_path, index=False)
+
+                print(f"  [{pts_done:3d}/{TOTAL_PTS}] "
+                      f"({tx:.1f},{ty:.1f}) "
+                      f"S1={s1} S2={s2} S3={s3} S4={s4} "
+                      f"max={max(s1,s2,s3,s4)}")
+
+    except KeyboardInterrupt:
+        print(f"\nStopped at {pts_done}. Saved to autosave.")
+
+    df_sweep = pd.DataFrame(records)
+    sweep_path = f'{SAVE_DIR}/sweep_{sweep_num}.csv'
+    df_sweep.to_csv(sweep_path, index=False)
+
+    if os.path.exists(autosave_path):
+        os.remove(autosave_path)
+
     print(f"\n{'='*50}")
-    print(f"DATA COLLECTION COMPLETE")
-    print(f"Total events: {len(df)}")
-    print(f"Saved to: {OUTPUT_CSV}")
-    print(f"{'='*50}\n")
+    print(f"  SWEEP {sweep_num} COMPLETE")
+    print(f"  Points : {pts_done} / {TOTAL_PTS}")
+    print(f"  File   : {sweep_path}")
+    print(f"{'='*50}")
 
-    # ── QUICK SUMMARY ────────────────────────────────────────
-    print("Summary per position:")
-    print(df.groupby(["true_x","true_y"])[["s1_peak","s2_peak","s3_peak","s4_peak"]].mean().round(1))
-
-    plot_response_heatmap(df)
-    return df
-
-
-def plot_response_heatmap(df):
-    """Show average peak response per sensor per position."""
-    fig, axes = plt.subplots(2, 2, figsize=(10, 12))
-    axes = axes.flatten()
-
-    sensors = ["s1_peak","s2_peak","s3_peak","s4_peak"]
-    sensor_labels = ["S1 (top-left)","S2 (top-right)","S3 (bot-left)","S4 (bot-right)"]
-
-    for i, (s, sl) in enumerate(zip(sensors, sensor_labels)):
-        ax = axes[i]
-        pivot = df.pivot_table(values=s, index="true_y", columns="true_x", aggfunc="mean")
-        im = ax.imshow(pivot.values, aspect='auto', cmap='hot',
-                       origin='upper', vmin=0, vmax=df[sensors].max().max())
-        ax.set_title(sl, fontweight='bold')
-        ax.set_xticks(range(len(pivot.columns)))
-        ax.set_xticklabels([f"{v:.1f}" for v in pivot.columns])
-        ax.set_yticks(range(len(pivot.index)))
-        ax.set_yticklabels([f"{v:.1f}" for v in pivot.index])
-        ax.set_xlabel("X (cm)")
-        ax.set_ylabel("Y (cm)")
-        plt.colorbar(im, ax=ax, label="Peak ADC")
-
-    plt.suptitle("Mean Peak Response per Sensor per Position", 
-                 fontsize=14, fontweight='bold')
-    plt.tight_layout()
-    plt.savefig("data/response_heatmap.png", dpi=100)
-    plt.show()
-    print("Heatmap saved: data/response_heatmap.png")
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--port", default=PORT)
-    args = parser.parse_args()
-    df = collect(args.port)
+    if sweep_num < TOTAL_SWEEPS:
+        print(f"Run Cell 3 again for Sweep {sweep_num+1}")
+    else:
+        print("All sweeps done. Run Cell 4.")
