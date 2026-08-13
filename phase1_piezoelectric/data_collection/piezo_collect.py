@@ -1,3 +1,64 @@
+
+# ============================================================
+# CELL 1 — CONFIGURATION (run once)
+# ============================================================
+ 
+import serial
+import time
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+import os
+import glob
+import warnings
+warnings.filterwarnings('ignore')
+from IPython.display import clear_output
+ 
+PORT         = '/dev/cu.usbserial-0001'
+BAUD         = 115200
+PAD_W        = 15.0
+PAD_H        = 15.0
+GRID_COLS    = 16
+GRID_ROWS    = 16
+TOTAL_PTS    = GRID_COLS * GRID_ROWS   # 256
+TOTAL_SWEEPS = 5
+SHEET_NAME   = 'exp1_2x2_15x15cm'
+SAVE_DIR     = f'/Users/gagansharma/data/phase2/{SHEET_NAME}'
+os.makedirs(SAVE_DIR, exist_ok=True)
+ 
+X_STEP = PAD_W / (GRID_COLS - 1)
+Y_STEP = PAD_H / (GRID_ROWS - 1)
+ 
+# Pre-compute all grid positions in order
+GRID_POSITIONS = []
+y = 0.0
+for row in range(GRID_ROWS):
+    x = 0.0
+    for col in range(GRID_COLS):
+        GRID_POSITIONS.append((round(x, 2), round(y, 2)))
+        x += X_STEP
+    y += Y_STEP
+ 
+print("=" * 55)
+print("  TACTILE COLLECTION — FIXED VERSION")
+print("=" * 55)
+print(f"  Port     : {PORT}")
+print(f"  Grid     : {GRID_COLS}x{GRID_ROWS} = {TOTAL_PTS} points")
+print(f"  Spacing  : {X_STEP*10:.0f}mm")
+print(f"  Pad      : {PAD_W}x{PAD_H}cm")
+print(f"  Sweeps   : {TOTAL_SWEEPS}")
+print(f"  Save dir : {SAVE_DIR}")
+print(f"  Auto-save: every tap")
+print("=" * 55)
+print("\nRun Cell 2 to connect.")
+ 
+ 
+# ============================================================
+
+
+
+
 # ============================================================
 # CELL 3 — RUN ONE SWEEP (run 5 times)
 # ============================================================
