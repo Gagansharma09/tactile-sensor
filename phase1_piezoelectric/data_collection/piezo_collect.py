@@ -1,4 +1,26 @@
 
+
+
+
+import os
+import glob
+
+# Check all possible save locations
+paths = [
+    '/Users/gagansharma/data/phase2_piezoelectric/',
+    '/Users/gagansharma/data/',
+    os.path.expanduser('~') + '/data/',
+]
+
+for path in paths:
+    if os.path.exists(path):
+        print(f"\nFound directory: {path}")
+        for root, dirs, files in os.walk(path):
+            for f in files:
+                if f.endswith('.csv'):
+                    full = os.path.join(root, f)
+                    size = os.path.getsize(full)
+                    print(f"  {full} — {size/1024:.1f} KB")
 # ============================================================
 # CELL 1 — CONFIGURATION (run once)
 # ============================================================
