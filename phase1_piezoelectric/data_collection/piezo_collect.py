@@ -77,7 +77,41 @@ print("\nRun Cell 2 to connect.")
  
  
 # ============================================================
-
+# CELL 2 — CONNECT (run once)
+# ============================================================
+ 
+print(f"Connecting to {PORT}...")
+try:
+    ser = serial.Serial(PORT, BAUD, timeout=2)
+    time.sleep(2.5)
+except Exception as e:
+    print(f"ERROR: {e}")
+    print("Close Serial Monitor if open")
+    raise
+ 
+# Drain startup
+deadline = time.time() + 6
+while time.time() < deadline:
+    if ser.in_waiting:
+        line = ser.readline().decode('utf-8', errors='ignore').strip()
+        if line:
+            print(f"  {line}")
+        if '[WAIT]' in line:
+            break
+    time.sleep(0.05)
+ 
+print("\nSending CAL...")
+ser.write(b'CAL\n')
+time.sleep(4)
+while ser.in_waiting:
+    line = ser.readline().decode('utf-8', errors='ignore').strip()
+    if line:
+        print(f"  {line}")
+ 
+print("\nConnected. Run Cell 3.")
+ 
+ 
+# ============================================================
 
 
 
